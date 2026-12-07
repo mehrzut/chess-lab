@@ -793,7 +793,45 @@ html { touch-action: manipulation; }
 .warnNote { margin: 0; padding: .5rem .7rem; border-radius: 12px; background: var(--orange-soft); color: var(--fg); font-weight: 700; }
 .warnNote[hidden] { display: none; }
 
-/* the popup after a puzzle */
+/* New game: start from your own position; the editor (editor.js) */
+.posPick { display: flex; align-items: center; gap: .8rem; padding: .55rem; border: 2px solid var(--line); border-radius: 14px; }
+.posPick[hidden] { display: none; }
+.posMini { flex: none; width: 92px; }
+.posMini .board { box-shadow: none; border-radius: 6px; }
+.posInfo { display: grid; gap: .4rem; justify-items: start; }
+.edDlg { width: min(900px, calc(100vw - 24px)); }
+.edWrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 330px); gap: 1rem; align-items: start; }
+.edBoard .sq { cursor: pointer; }
+.edBoard .sq.sel { box-shadow: inset 0 0 0 4px var(--accent); }
+.edSide { display: grid; gap: .8rem; }
+.edPalette { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .3rem; }
+.edPalette button { aspect-ratio: 1; min-height: 40px; padding: 0; display: grid; place-items: center; border-radius: 10px; position: relative; text-transform: none; }
+.edPalette .edPiece { background: #eef1e2; border-color: #d4dbc4; } /* light like the squares, so black pieces show in the dark theme */
+.edPalette img { width: 86%; height: 86%; pointer-events: none; }
+.edPalette .edTool { font-size: .62rem; font-weight: 800; gap: 0; align-content: center; }
+.edPalette .edTool .ic { width: 18px; height: 18px; }
+.edPalette button[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); background: var(--accent-soft); }
+.edPalette .edPiece[aria-pressed="true"] { background: #d6efc0; }
+.edCastle { border: 0; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: .1rem .6rem; }
+.edCastle legend { padding: 0; margin-bottom: .3rem; }
+.edCastle label.chk { font-size: .88rem; min-height: 32px; display: inline-flex; align-items: center; gap: .35rem; }
+.edCastle label:has(input:disabled) { opacity: .5; }
+.edCastle input { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--accent); }
+.edTools { display: flex; flex-wrap: wrap; gap: .4rem; }
+.edTools button { display: inline-flex; align-items: center; gap: .3rem; }
+#edFen { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; }
+#edFen[aria-invalid="true"] { border-color: var(--red, #e02b2b); }
+.edFoot { position: sticky; bottom: 0; background: var(--panel); padding-top: .6rem; margin-bottom: -.2rem; align-items: center; flex-wrap: wrap; }
+.edMsg { flex: 1 1 14rem; margin: 0; font-weight: 700; }
+.edMsg.ok { color: var(--accent-text, var(--accent)); }
+.edMsg.bad { color: color-mix(in srgb, var(--red) 72%, var(--fg-strong)); }
+@media (max-width: 700px) {
+  .edWrap { grid-template-columns: minmax(0, 1fr); }
+  .edDlg form { padding: .8rem .8rem 0; gap: .7rem; }
+  .edDlg .tdIntro { font-size: .88rem; margin: 0; }
+}
+
+/* popups: after a puzzle, after a wrong try (phones), when Play's coach stops you, and at game over */
 .sheet { position: fixed; left: 50%; bottom: calc(16px + var(--nav-h, 0px) + env(safe-area-inset-bottom)); z-index: 150;
   width: min(520px, calc(100vw - 24px)); transform: translateX(-50%);
   background: var(--panel); border: 2px solid var(--line); border-radius: var(--r-xl); padding: .9rem 1rem 1rem;
@@ -805,6 +843,8 @@ html { touch-action: manipulation; }
 .sheetIcon .ic { width: 24px; height: 24px; stroke-width: 3; }
 .sheetIcon.good { background: linear-gradient(180deg, #6be00f, #46a302); box-shadow: 0 3px 0 var(--accent-shadow); }
 .sheetIcon.warn { background: linear-gradient(180deg, #ffb02e, #e08600); box-shadow: 0 3px 0 #b86b00; }
+.sheetIcon.bad { background: linear-gradient(180deg, #ff6b6b, #e02b2b); box-shadow: 0 3px 0 #a51d1d; }
+.sheetIcon.neutral { background: linear-gradient(180deg, #8a9b90, #66776c); box-shadow: 0 3px 0 #4b5a50; }
 .sheetText { flex: 1; min-width: 0; }
 .sheetTitle { margin: .1rem 0 .15rem; font: 800 1.15rem/1.2 var(--head); color: var(--fg-strong); }
 .sheetSub { margin: 0; color: var(--muted); font-weight: 600; line-height: 1.45; }
@@ -812,6 +852,9 @@ html { touch-action: manipulation; }
 .sheetActs { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .85rem; }
 .sheetActs button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; }
 .sheetActs .primary { flex: 1 1 12rem; }
+/* Play: the main choice on its own row, the others share the row under it */
+#pPop .sheetActs .primary { flex-basis: 100%; }
+#pPop .sheetActs button:not(.primary) { flex: 1 1 0; min-width: 0; min-height: 44px; padding-inline: .5rem; line-height: 1.2; white-space: normal; text-transform: none; }
 @media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
 
 /* toasts look like the app's cards, not an inverted pill */
@@ -837,6 +880,8 @@ html { touch-action: manipulation; }
   #review .boardCol { max-width: min(700px, calc(var(--page-h) - 230px)); margin-inline: auto; }
   /* the puzzle popup rides at the bottom of the side column, so it never covers the board */
   .side > .sheet { position: sticky; left: auto; bottom: 0; width: auto; transform: none; margin-top: .4rem; animation-name: sheetUp; }
+  /* the side card is in view next to the board, so a wrong try needs no popup here */
+  .sheet.narrowOnly { display: none; }
 }
 @keyframes sheetUp { from { opacity: 0; transform: translateY(18px); } }
 #pCard .exHead { flex-wrap: nowrap; align-items: flex-start; }
@@ -866,8 +911,12 @@ html { touch-action: manipulation; }
   .sheetTitle { font-size: 1.05rem; }
   .sheetSub { font-size: .9rem; }
   .sheetActs { margin-top: .6rem; }
-  .sheetActs button:not(.primary) { display: none; }
-  body[data-tab="train"] main:has(.sheet:not([hidden])) { padding-bottom: calc(170px + env(safe-area-inset-bottom)); }
+  .sheetActs .wideOnly { display: none; }
+  #pPop .sheetActs { gap: .4rem; }
+  #pPop .sheetActs button:not(.primary) { font-size: .82rem; padding-block: .4rem; }
+  #pPop .sheetSub { max-height: 32vh; overflow-y: auto; }
+  body[data-tab="train"] main:has(#tPop:not([hidden])) { padding-bottom: calc(170px + env(safe-area-inset-bottom)); }
+  body[data-tab="play"] main:has(#pPop:not([hidden])) { padding-bottom: calc(250px + env(safe-area-inset-bottom)); }
   /* Play: the buttons come right under the coach, before the typed-move box and the stats */
   #pCard { display: flex; flex-direction: column; }
   #pCard > .acts { order: 3; }

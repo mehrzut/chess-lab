@@ -143,6 +143,32 @@ async function playEngine(elo) {
   return eng;
 }
 
+/* Stockfish cannot play weaker than about 1320 (the bottom of UCI_Elo), and that is 1320
+   against engines, far stronger than a 1320 person. Below it the bot looks at many moves at a
+   low depth and picks one at random: the worse a move, the less likely, and weaker levels
+   take worse moves more often and now and then just play any of them. */
+const WEAK_BOTS = {
+  400: { mpv: 24, depth: 4, temp: 170, blunder: 0.15 },
+  700: { mpv: 16, depth: 5, temp: 110, blunder: 0.08 },
+  1000: { mpv: 10, depth: 6, temp: 65, blunder: 0.04 },
+  1200: { mpv: 6, depth: 8, temp: 35, blunder: 0.015 },
+};
+/* the bot's move (uci) in fen at level elo; movetime is used by the Stockfish levels */
+async function botMove(fen, elo, movetime) {
+  const w = WEAK_BOTS[elo];
+  const eng = await playEngine(w ? 0 : elo);
+  if (!w) return (await eng.search(fen, { movetime })).best;
+  const r = await eng.search(fen, { depth: w.depth, multipv: w.mpv });
+  const sg = fen.split(' ')[1] === 'w' ? 1 : -1; const lines = r.lines.filter((l) => l.pv && l.pv[0]);
+  if (!lines.length) return r.best;
+  if (Math.random() < w.blunder) return lines[Math.floor(Math.random() * lines.length)].pv[0];
+  const top = Math.max(...lines.map((l) => l.cp * sg));
+  const wt = lines.map((l) => Math.exp(-Math.min(3000, top - l.cp * sg) / w.temp));
+  let x = Math.random() * wt.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < lines.length; i++) { x -= wt[i]; if (x <= 0) return lines[i].pv[0]; }
+  return lines[0].pv[0];
+}
+
 /* ---------- live analysis (explore mode) ---------- */
 const live = { gen: 0 };
 function liveStop() {

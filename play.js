@@ -3,7 +3,8 @@
    coach says what your move allows (without giving the answer away), and you can take it
    back and try again, see the better move, or keep your move and play on. */
 
-const PLAY_LEVELS = [[1350, 'Beginner (about 1350)'], [1600, 'Casual (about 1600)'], [1900, 'Club player (about 1900)'], [2200, 'Strong (about 2200)'], [2500, 'Expert (about 2500)'], [0, 'Full strength']];
+const PLAY_LEVELS = [[400, 'New to chess (about 400)'], [700, 'Beginner (about 700)'], [1000, 'Improving (about 1000)'], [1200, 'Casual (about 1200)'],
+  [1350, 'Intermediate (about 1350)'], [1600, 'Club player (about 1600)'], [1900, 'Strong club player (about 1900)'], [2200, 'Expert (about 2200)'], [2500, 'Master (about 2500)'], [0, 'Full strength']];
 const COACH_LEVELS = [[30, 'Stop me on blunders'], [20, 'Stop me on mistakes and blunders'], [10, 'Stop me on every inaccuracy'], [101, "Don't stop me, just label my moves"]];
 const CLOCKS = [['0+0', 'No clock'], ['180+2', '3 min + 2 s'], ['300+0', '5 min'], ['600+0', '10 min'], ['900+10', '15 min + 10 s'], ['1800+0', '30 min']];
 const COACH_DEPTH = 14;
@@ -12,7 +13,7 @@ const pl = {
   board: null, ch: null, startFen: START_FEN, color: 'w', elo: 1600, coach: 20, side: 'w',
   phase: 'idle', log: [], pre: null, preFen: null, preVal: null, tok: 0, flag: null, hint: 0, retry: false,
   counts: { flagged: 0, corrected: 0, kept: 0, helped: 0, hints: 0 }, msg: '', result: null, armed: false,
-  tcPick: '0+0', tc: null, clock: { w: 0, b: 0 }, run: null, since: 0, ticker: null,
+  pos: 'std', customFen: null, tcPick: '0+0', tc: null, clock: { w: 0, b: 0 }, run: null, since: 0, ticker: null,
   say: '', sayTone: 'neutral', evalCp: null,
 };
 const levelName = (elo) => (elo ? `Stockfish ${elo}` : 'Stockfish (full strength)');
@@ -22,15 +23,25 @@ const sideName = (c) => (c === 'w' ? 'White' : 'Black');
 (function setupPlay() {
   const saved = prefs.get('play') || {};
   if (saved.elo != null) pl.elo = saved.elo; if (saved.coach) pl.coach = saved.coach; if (saved.side) pl.side = saved.side; if (saved.tc) pl.tcPick = saved.tc;
+  if (saved.fen && !edProblems(saved.fen).length) { pl.customFen = saved.fen; if (saved.pos === 'custom') pl.pos = 'custom'; }
   $('#pClock').innerHTML = CLOCKS.map(([v, l]) => `<option value="${v}"${v === pl.tcPick ? ' selected' : ''}>${l}</option>`).join('');
   $('#pLevel').innerHTML = PLAY_LEVELS.map(([v, l]) => `<option value="${v}"${v === pl.elo ? ' selected' : ''}>${l}</option>`).join('');
   $('#pCoach').innerHTML = COACH_LEVELS.map(([v, l]) => `<option value="${v}"${v === pl.coach ? ' selected' : ''}>${l}</option>`).join('');
   $('#pSide').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === pl.side));
-  const keep = () => prefs.set('play', { elo: pl.elo, coach: pl.coach, side: pl.side, tc: pl.tcPick });
+  const keep = () => prefs.set('play', { elo: pl.elo, coach: pl.coach, side: pl.side, tc: pl.tcPick, pos: pl.pos, fen: pl.customFen });
+  // start from the normal position or from one you set up yourself (see editor.js)
+  const editPos = () => openEditor(pl.customFen || START_FEN, (fen) => { pl.customFen = fen; pl.pos = 'custom'; keep(); drawPos(); });
+  $('#pPos').addEventListener('click', (e) => {
+    const v = e.target.closest('[data-v]'); if (!v) return;
+    pl.pos = v.dataset.v; keep(); drawPos();
+    if (pl.pos === 'custom' && !pl.customFen) editPos();
+  });
+  $('#pPosEdit').addEventListener('click', editPos);
+  drawPos();
   $('#pClock').addEventListener('change', () => { pl.tcPick = $('#pClock').value; keep(); });
   $('#pSide').addEventListener('click', (e) => {
     if (!e.target.dataset.v) return; pl.side = e.target.dataset.v; keep();
-    $('#pSide').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target));
+    $('#pSide').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target)); drawPos();
   });
   $('#pLevel').addEventListener('change', () => { pl.elo = +$('#pLevel').value; keep(); drawPlay(); });
   // the coach level can change mid-game; it applies from your next move
@@ -42,8 +53,21 @@ const sideName = (c) => (c === 'w' ? 'White' : 'Black');
   // the evaluation bar beside the board is on unless you turn it off
   $('#pEvalChk').checked = prefs.get('playEval') !== false;
   $('#pEvalChk').addEventListener('change', () => { prefs.set('playEval', $('#pEvalChk').checked); paintPlayEval(); });
-  $('#pStart').addEventListener('click', () => { $('#pSetupDlg').close(); startPlay({}); });
+  $('#pStart').addEventListener('click', () => {
+    const custom = pl.pos === 'custom' && pl.customFen;
+    if (pl.pos === 'custom' && !custom) return openEditor(START_FEN, (fen) => { pl.customFen = fen; keep(); drawPos(); });
+    $('#pSetupDlg').close(); startPlay(custom ? { fen: pl.customFen, custom: true } : {});
+  });
 })();
+function drawPos() {
+  const custom = pl.pos === 'custom';
+  $('#pPos').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === pl.pos));
+  $('#pPosCustom').hidden = !custom || !pl.customFen;
+  if (!custom || !pl.customFen) return;
+  const n = fenCells(pl.customFen).filter((c) => c.p).length;
+  $('#pPosMini').innerHTML = boardHtml(pl.customFen, { coords: false, flip: pl.side === 'b' });
+  $('#pPosText').textContent = `${pl.customFen.split(' ')[1] === 'w' ? 'White' : 'Black'} to move, ${n} pieces.`;
+}
 /* New game: the setup opens as a popup, so it is one tap away from anywhere on the page */
 function openSetup() {
   const d = $('#pSetupDlg');
@@ -71,7 +95,7 @@ $('#bPlayHere').addEventListener('click', () => {
   if (state.mode !== 'game') leaveMode();
   tab('play'); startPlay({ fen, color: fen.split(' ')[1] });
 });
-/* opts: { fen, color } (Play from here passes both; the setup buttons pass neither) */
+/* opts: { fen, color, custom, again } (Play from here passes fen and color, a set-up position fen and custom, Play again the last game's start) */
 function startPlay(opts) {
   if (!pl.board) pl.board = makeBoard($('#pBox'));
   pl.tok++;
@@ -83,8 +107,8 @@ function startPlay(opts) {
   pl.ch = new Chess(pl.startFen); pl.log = []; pl.flag = null; pl.hint = 0; pl.retry = false; pl.result = null; pl.evalCp = null;
   pl.pre = null; pl.preFen = null; pl.preVal = null;
   pl.counts = { flagged: 0, corrected: 0, kept: 0, helped: 0, hints: 0 };
-  pl.msg = opts.fen ? 'Playing on from the position in game review.' : '';
-  pl.say = opts.fen ? "Let's pick up from here. I'll stop you if a move goes wrong." : "Let's go! I'm watching every move. Take your time and look for checks, captures and threats.";
+  pl.msg = !opts.fen ? '' : opts.again ? 'The same start position as last game.' : opts.custom ? 'Playing from the position you set up.' : 'Playing on from the position in game review.';
+  pl.say = opts.custom ? "Your position, your rules. I'll stop you if a move goes wrong." : opts.fen ? "Let's pick up from here. I'll stop you if a move goes wrong." : "Let's go! I'm watching every move. Take your time and look for checks, captures and threats.";
   pl.sayTone = 'good';
   saveGame(); next();
 }
@@ -162,15 +186,15 @@ async function engineTurn() {
   pl.phase = 'thinking'; drawPlay();
   const tok = pl.tok; const t0 = Date.now(); const side = pl.color === 'w' ? 'b' : 'w';
   try {
-    const eng = await playEngine(pl.elo);
+    await playEngine(WEAK_BOTS[pl.elo] ? 0 : pl.elo); // the first start takes a moment; the clock waits for it
     if (tok !== pl.tok) return;
     startClock(side);
     const movetime = pl.tc ? Math.max(150, Math.min(800, Math.round(pl.clock[side] / 30))) : 600;
-    const r = await eng.search(pl.ch.fen(), { movetime });
+    const u = await botMove(pl.ch.fen(), pl.elo, movetime);
     const wait = 450 - (Date.now() - t0); if (wait > 0) await new Promise((res) => setTimeout(res, wait)); // a reply that lands instantly is hard to follow
     if (tok !== pl.tok) return;
     stopClock(); addInc(side);
-    const u = r.best; const mv = u && u !== '(none)' ? pl.ch.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || undefined }) : null;
+    const mv = u && u !== '(none)' ? pl.ch.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] || undefined }) : null;
     if (!mv) return finish();
     pl.log.push({ uci: u, san: mv.san, from: mv.from, to: mv.to, mine: false });
     if (pl.msg && !pl.msg.includes('Stockfish played')) pl.msg += ` Stockfish played ${mv.san}.`; else pl.msg = `Stockfish played ${mv.san}.`;
@@ -283,9 +307,9 @@ function drawPlay() {
     })}<div class="howItWorks">
       <p><b>You play, I check.</b> A full-strength engine looks at every move you make.</p>
       <p><b>Mistake? I stop you.</b> Take it back and try again, see the better move, or keep it and carry on.</p>
-      <p class="muted small">You can also press Play from here in Game review to play on from any position.</p>
+      <p class="muted small">You can also set up your own position in New game, or press Play from here in Game review to play on from any position.</p>
     </div>`;
-    return;
+    drawPlayPop(); return;
   }
   const flip = pl.color === 'b'; const lastE = pl.log[pl.log.length - 1];
   const view = { fen: ch.fen(), flip, last: lastE ? { from: lastE.from, to: lastE.to } : null, movable: null, onMove: onPlayMove, arrows: [], marks: null };
@@ -324,8 +348,55 @@ function drawPlay() {
   $('#pMoves').innerHTML = h || '<span class="muted" style="grid-column:1/-1;margin:0">No moves yet.</span>';
   const mv = $('#pMoves'); mv.scrollTop = mv.scrollHeight;
 
-  card.innerHTML = cardHtml(); teachSync();
+  card.innerHTML = cardHtml(); drawPlayPop(); teachSync();
   if (pl.phase === 'you') { const inp = $('#pMove'); if (inp && document.activeElement && document.activeElement.id === 'pMove') inp.focus(); }
+}
+const myAcc = () => { const m = pl.log.filter((e) => e.mine && e.t); return m.length ? Math.round(m.reduce((a, e) => a + moveAcc(e.drop), 0) / m.length) : null; };
+/* When the coach stops you, and when the game ends, the choices open in a popup, so they are
+   on screen next to the board instead of below it. Closing it (x or Esc) puts them back in
+   the card. */
+function playPopOn() {
+  if (pl.phase === 'flagged') return !!pl.flag && !pl.flag.popClosed;
+  if (pl.phase === 'over') return !!pl.result && !pl.result.popClosed;
+  return false;
+}
+function closePlayPop() {
+  if (pl.phase === 'flagged' && pl.flag) pl.flag.popClosed = true;
+  else if (pl.phase === 'over' && pl.result) pl.result.popClosed = true;
+  drawPlay();
+}
+function drawPlayPop() {
+  const pop = $('#pPop');
+  if (!pl.ch || !playPopOn()) { pop.hidden = true; pop.dataset.for = ''; return; }
+  let key, tone, ic, title, sub, acts;
+  if (pl.phase === 'flagged') {
+    const f = pl.flag; const e = f.entry;
+    key = `f:${pl.log.length}:${e.uci}:${f.better ? 1 : 0}`;
+    if (!f.better) {
+      tone = 'bad'; ic = 'flag'; title = `Hold on — ${esc(e.san)} is a ${e.label.toLowerCase()}`; sub = esc(hintText(f));
+      acts = `<button type="button" data-act="retry" class="primary">${icon('undo')} Take it back and try again</button><button type="button" data-act="better">Show the better move</button><button type="button" data-act="keep">Keep my move</button>${teachBtnHtml('play')}`;
+    } else {
+      const best = esc(f.ex && f.ex.bestSan ? f.ex.bestSan : f.pre.best);
+      tone = 'warn'; ic = 'bulb'; title = `Better was ${best} (green arrow)`;
+      sub = `${f.ex ? esc(f.ex.text) : 'This was the stronger choice.'}${f.ex && f.ex.bestLine ? `<br><b>Best line:</b> ${esc(f.ex.bestLine)}` : ''}`;
+      acts = `<button type="button" data-act="playBetter" class="primary">${icon('check')} Play the better move</button><button type="button" data-act="retry">Try again myself</button><button type="button" data-act="keep">Keep my move</button>${teachBtnHtml('play')}`;
+    }
+  } else {
+    const r = pl.result; const c = pl.counts; const acc = myAcc(); const how = esc(r.how.toLowerCase());
+    key = `o:${pl.tok}`;
+    tone = r.res === 'W' ? 'good' : r.res === 'L' ? 'bad' : 'neutral'; ic = r.res === 'W' ? 'trophy' : r.res === 'L' ? 'flag' : 'check';
+    title = r.res === 'W' ? `You won by ${how}!` : r.res === 'L' ? `You lost by ${how}` : `Draw by ${how}`;
+    const stops = c.flagged ? `The coach stopped you ${c.flagged} time${c.flagged === 1 ? '' : 's'}${c.corrected ? ` and you fixed ${c.corrected} on your own` : ''}.` : 'The coach never had to stop you.';
+    sub = `${acc != null ? `Accuracy ${acc}%. ` : ''}${stops}`;
+    acts = `<button type="button" data-act="again" class="primary">${icon('play')} Play again</button><button type="button" data-act="review">Review this game</button>`;
+  }
+  if (!pop.hidden && pop.dataset.for === key) return;
+  pop.innerHTML = `<div class="sheetHead"><span class="sheetIcon ${tone}" aria-hidden="true">${icon(ic)}</span>
+    <div class="sheetText"><p class="sheetTitle" id="pPopTitle">${title}</p><p class="sheetSub">${sub}</p></div>
+    <button type="button" class="ghost iconBtn" data-act="closePop" aria-label="Close">${icon('x')}</button></div>
+    <div class="sheetActs">${acts}</div>`;
+  pop.dataset.for = key; pop.hidden = false;
+  pop.querySelector('.primary').focus({ preventScroll: true });
 }
 function sessionHtml(acc) {
   const c = pl.counts; const moves = pl.log.filter((e) => e.mine).length;
@@ -338,8 +409,7 @@ function sessionHtml(acc) {
   </div>`;
 }
 function cardHtml() {
-  const c = pl.counts; const mine = pl.log.filter((e) => e.mine && e.t);
-  const acc = mine.length ? Math.round(mine.reduce((a, e) => a + moveAcc(e.drop), 0) / mine.length) : null;
+  const c = pl.counts; const acc = myAcc(); const popOn = playPopOn(); // the popup holds the buttons while it is open
   const head = `<div class="exHead"><span class="modeTag">Play</span><b>You are ${sideName(pl.color)} against ${esc(levelName(pl.elo))}</b><button type="button" data-act="newGame" class="ghost newGameBtn">${icon('play')} New game</button></div>`;
   if (pl.phase === 'error') {
     return `${head}${coachBubble({ tone: 'bad', title: 'Something went wrong', text: esc(pl.msg), acts: '<button data-act="retryEngine" class="primary">Try again</button>' })}`;
@@ -356,7 +426,7 @@ function cardHtml() {
     const tiles = [[acc != null ? acc + '%' : '-', 'your accuracy'], [c.flagged, 'times the coach stopped you'], [c.corrected, 'fixed on your own'], [c.kept, 'mistakes you kept']];
     return `${head}${coachBubble({
       tone, title, text, badge: `<span class="badge fin-${r.res}">${verdict}</span>`,
-      acts: '<button data-act="again" class="primary">Play again</button><button data-act="review">Review this game</button><button data-act="newGame">Change settings</button>',
+      acts: popOn ? '' : '<button data-act="again" class="primary">Play again</button><button data-act="review">Review this game</button><button data-act="newGame">Change settings</button>',
     })}${sessionHtml(acc)}<div class="tiles small">${tiles.map(([b, t]) => `<div class="tile"><b>${b}</b><span>${t}</span></div>`).join('')}</div>
       ${c.helped || c.hints ? `<p class="muted" style="margin:0">You asked for ${c.hints} hint${c.hints === 1 ? '' : 's'} and played the coach's move ${c.helped} time${c.helped === 1 ? '' : 's'}.</p>` : ''}`;
   }
@@ -369,6 +439,13 @@ function cardHtml() {
   if (pl.phase === 'flagged') {
     const f = pl.flag; const e = f.entry;
     const type = f.ex && MTYPES[f.ex.type] ? `<span class="badge type">${MTYPES[f.ex.type].label}</span>` : '';
+    if (popOn) {
+      return `${head}${coachBubble({
+        tone: f.better ? 'warn' : 'bad', title: `${e.label}: ${esc(e.san)}`,
+        text: `The game is paused while you decide what to do.${pl.tc ? ' Your clock is stopped.' : ''}`,
+        badge: `<span class="badge k-${e.t}">${e.label}</span>${type}`,
+      })}${sessionHtml(acc)}`;
+    }
     if (!f.better) {
       return `${head}${coachBubble({
         tone: 'bad', title: `Hold on — ${esc(e.san)} is a ${e.label.toLowerCase()}`,
@@ -399,10 +476,13 @@ function cardHtml() {
     <div class="acts">${hintBtn}<button data-act="undo"${pl.log.some((e) => e.mine) ? '' : ' disabled'}>Take back</button><button data-act="resign">Resign</button></div>`;
 }
 
-$('#pCard').addEventListener('click', (e) => {
+function playAct(e) {
   const b = e.target.closest('[data-act]'); if (!b) return;
-  const act = b.dataset.act;
-  if (act === 'retry' && pl.phase === 'flagged') takeBackFlagged();
+  const act = b.dataset.act; const fromPop = !!b.closest('#pPop');
+  if (act === 'closePop') closePlayPop();
+  // the teacher answers in the panel under the card, so the card takes the buttons back
+  else if (act === 'teach' && fromPop) { closePlayPop(); teachOpen('play'); }
+  else if (act === 'retry' && pl.phase === 'flagged') takeBackFlagged();
   else if (act === 'better' && pl.phase === 'flagged') { pl.flag.better = true; drawPlay(); announce(`Better was ${pl.flag.ex && pl.flag.ex.bestSan ? pl.flag.ex.bestSan : pl.flag.pre.best}.`, { quiet: true }); }
   else if (act === 'playBetter' && pl.phase === 'flagged') playBetter();
   else if (act === 'keep' && pl.phase === 'flagged') keepMove();
@@ -414,10 +494,13 @@ $('#pCard').addEventListener('click', (e) => {
   else if (act === 'undo') takeBackTurn();
   else if (act === 'resign' && pl.phase === 'you') finish('resign');
   else if (act === 'review') reviewPlayed();
-  else if (act === 'again') startPlay({});
+  else if (act === 'again') startPlay(pl.startFen === START_FEN ? { color: pl.side === 'r' ? undefined : pl.color } : { fen: pl.startFen, color: pl.side === 'r' ? undefined : pl.color, again: true });
   else if (act === 'newGame') openSetup();
   else if (act === 'retryEngine') next();
-});
+}
+$('#pCard').addEventListener('click', playAct);
+$('#pPop').addEventListener('click', playAct);
+$('#pPop').addEventListener('keydown', (e) => { if (e.key === 'Escape') closePlayPop(); });
 $('#pCard').addEventListener('submit', (e) => {
   e.preventDefault(); if (pl.phase !== 'you') return;
   const input = $('#pMove'); const mv = parseTypedMove(pl.ch.fen(), input && input.value);

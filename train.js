@@ -2,7 +2,7 @@
    the position before your move and look for a better one. Puzzles you solve come back
    later and later; ones you miss come back tomorrow (see srsRecord in learn.js). */
 
-const tr = { board: null, all: [], queue: [], cur: null, phase: 'ask', hint: false, recorded: false, filter: 'due', type: 'all', session: { ok: 0, n: 0 }, msg: '', view: null, tries: [], solvedSan: null, popClosed: false };
+const tr = { board: null, all: [], queue: [], cur: null, phase: 'ask', hint: false, recorded: false, filter: 'due', type: 'all', session: { ok: 0, n: 0 }, msg: '', view: null, tries: [], solvedSan: null, popClosed: false, wrongClosed: false, typedErr: '' };
 
 /* puzzles for the current user's analyzed games; built once per game and stored */
 function allPuzzles() {
@@ -42,7 +42,7 @@ function openTrain() {
 function nextPuzzle() {
   tr.queue = tr.queue.filter((p) => !tr.cur || p.id !== tr.cur.id);
   tr.cur = tr.queue.shift() || null; tr.phase = 'ask'; tr.hint = false; tr.recorded = false; tr.msg = ''; tr.view = null;
-  tr.tries = []; tr.solvedSan = null; tr.popClosed = false;
+  tr.tries = []; tr.solvedSan = null; tr.popClosed = false; tr.wrongClosed = false; tr.typedErr = '';
   teachStopOthers('train:', tr.cur ? `train:${tr.cur.id}` : '');
   drawTrain();
   teachAuto('train'); // the teacher explains the puzzle without giving the move away
@@ -57,7 +57,7 @@ async function onTrainMove(mv) {
   const p = tr.cur; if (!p || tr.phase !== 'ask') return;
   const ch = new Chess(p.fen); const r = ch.move(mv); if (!r) return;
   const uci = r.from + r.to + (r.promotion || '');
-  tr.phase = 'checking'; tr.msg = ''; tr.view = { fen: ch.fen(), last: { from: r.from, to: r.to } }; drawTrain();
+  tr.phase = 'checking'; tr.msg = ''; tr.typedErr = ''; tr.view = { fen: ch.fen(), last: { from: r.from, to: r.to } }; drawTrain();
   if (uci === p.best) return solved(r.san, 0);
   if (uci === p.playedUci) return wrong(r, 'That is the move you played in the game.');
   let j = null;
@@ -76,7 +76,7 @@ function solved(san, drop) {
 function wrong(r, why) {
   record('fail');
   tr.tries.push({ san: r.san, why: why.replace(/\.$/, '') });
-  tr.phase = 'wrong'; tr.msg = `${r.san} is not it. ${why} Try again.`; tr.view = { ...tr.view, marks: { [r.to]: 'bad' } };
+  tr.phase = 'wrong'; tr.wrongClosed = false; tr.msg = `${r.san} is not it. ${why} Try again.`; tr.view = { ...tr.view, marks: { [r.to]: 'bad' } };
   drawTrain(); announce(tr.msg, { quiet: true });
   // help after the first miss; after that the suggested questions ask for more
   if (tr.tries.length === 1) teachAuto('train', `I tried ${r.san} and it is not it. Why not? Give me a small hint, not the move.`);
@@ -95,14 +95,26 @@ function trainStats() {
 /* the popup after a puzzle: Next puzzle is always on screen, never below the fold */
 function drawPop(p) {
   const pop = $('#tPop'); const done = p && (tr.phase === 'solved' || tr.phase === 'shown');
+  // on phones the card is under the board, so a wrong try also gets a small popup
+  const missed = p && !done && (tr.phase === 'ask' || tr.phase === 'wrong') && tr.tries.length && !tr.wrongClosed;
+  if (missed) {
+    const key = `${p.id}:miss:${tr.tries.length}:${tr.hint}`; if (!pop.hidden && pop.dataset.for === key) return;
+    pop.classList.add('narrowOnly');
+    pop.innerHTML = `<div class="sheetHead"><span class="sheetIcon bad" aria-hidden="true">${icon('x')}</span>
+      <div class="sheetText"><p class="sheetTitle" id="tPopTitle">Not quite</p><p class="sheetSub">${esc(tr.msg)}</p></div>
+      <button type="button" class="ghost iconBtn" data-act="closePop" aria-label="Close">${icon('x')}</button></div>
+      <div class="sheetActs">${tr.hint ? '' : '<button type="button" data-act="hint">Hint</button>'}<button type="button" data-act="show">Show the answer</button></div>`;
+    pop.dataset.for = key; pop.hidden = false; return; // no focus: you keep moving on the board
+  }
   if (!done || tr.popClosed) { pop.hidden = true; pop.dataset.for = ''; return; }
   const key = p.id + ':' + tr.phase; if (!pop.hidden && pop.dataset.for === key) return;
+  pop.classList.remove('narrowOnly');
   const won = tr.phase === 'solved';
   pop.innerHTML = `<div class="sheetHead"><span class="sheetIcon ${won ? 'good' : 'warn'}" aria-hidden="true">${icon(won ? 'check' : 'bulb')}</span>
     <div class="sheetText"><p class="sheetTitle" id="tPopTitle">${won ? (tr.hint ? 'Solved with a hint' : 'Solved!') : 'Here is the answer'}</p>
     <p class="sheetSub">${esc(won ? tr.msg : `The best move was ${p.bestSan} (green arrow).`)}</p></div>
     <button type="button" class="ghost iconBtn" data-act="closePop" aria-label="Close">${icon('x')}</button></div>
-    <div class="sheetActs"><button type="button" data-act="next" class="primary">Next puzzle ${icon('right')}</button><button type="button" data-act="open">Open in game review</button></div>`;
+    <div class="sheetActs"><button type="button" data-act="next" class="primary">Next puzzle ${icon('right')}</button><button type="button" data-act="open" class="wideOnly">Open in game review</button></div>`;
   pop.dataset.for = key; pop.hidden = false;
   pop.querySelector('[data-act="next"]').focus({ preventScroll: true });
 }
@@ -145,15 +157,16 @@ function drawTrain() {
   const sess = tr.session.n ? `<div class="sessionStats"><span class="sstat"><b>${tr.session.ok}/${tr.session.n}</b><span>solved this session</span></span><div class="meter accMeter" aria-hidden="true"><i style="width:${pct(tr.session.ok, tr.session.n)}%"></i></div></div>` : '';
   let bubble, body;
   if (ask || tr.phase === 'checking' || tr.phase === 'wrong') {
-    const tone = tr.phase === 'wrong' ? 'bad' : 'neutral';
-    const title = tr.phase === 'wrong' ? 'Not quite' : tr.phase === 'checking' ? 'Checking...' : 'Your turn';
+    const missed = tr.phase === 'wrong' || (ask && tr.tries.length && tr.msg); // the last miss stays until you move again
+    const tone = tr.phase === 'wrong' ? 'bad' : missed ? 'warn' : 'neutral';
+    const title = tr.phase === 'wrong' ? 'Not quite' : tr.phase === 'checking' ? 'Checking...' : missed ? 'Not quite. Try again' : 'Your turn';
     const text = tr.phase === 'checking'
       ? '<span class="spin" aria-hidden="true"></span> Let me check that move.'
-      : tr.phase === 'wrong' ? esc(tr.msg) : `Find a better move than ${esc(p.played)}, the move you played in the game.`;
+      : missed ? esc(tr.msg) : `Find a better move than ${esc(p.played)}, the move you played in the game.`;
     bubble = coachBubble({ tone, title, text, badge: badges });
     body = `${sess}<p class="big">${side} to move.</p>
       <p class="muted" style="margin:0 0 .6rem">In the game you played ${esc(p.played)} here.</p>
-      ${moveFormHtml('tMove', !ask)}
+      ${moveFormHtml('tMove', !ask)}${tr.typedErr ? `<p class="muted small">${esc(tr.typedErr)}</p>` : ''}
       <div class="acts"><button data-act="hint"${tr.hint || !ask ? ' disabled' : ''}>Hint</button><button data-act="show"${ask ? '' : ' disabled'}>Show the answer</button><button data-act="skip">Skip</button>${teachRow()}</div>`;
   } else {
     const won = tr.phase === 'solved';
@@ -174,7 +187,7 @@ function drawTrain() {
 function trainAct(e) {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const p = tr.cur; const act = b.dataset.act;
-  if (act === 'closePop') { tr.popClosed = true; drawTrain(); return; }
+  if (act === 'closePop') { closeTrainPop(); return; }
   if (act === 'all') { tr.filter = 'all'; syncFilter(); buildQueue(); return nextPuzzle(); }
   if (act === 'goStats') { tab('stats'); return; }
   if (!p) return;
@@ -188,12 +201,13 @@ function trainAct(e) {
 }
 $('#tCard').addEventListener('click', trainAct);
 $('#tPop').addEventListener('click', trainAct);
-$('#tPop').addEventListener('keydown', (e) => { if (e.key === 'Escape') { tr.popClosed = true; drawTrain(); } });
+$('#tPop').addEventListener('keydown', (e) => { if (e.key === 'Escape') closeTrainPop(); });
+function closeTrainPop() { if (tr.phase === 'solved' || tr.phase === 'shown') tr.popClosed = true; else tr.wrongClosed = true; drawTrain(); }
 $('#tCard').addEventListener('submit', (e) => {
   e.preventDefault();
   const p = tr.cur; const input = $('#tMove'); if (!p || tr.phase !== 'ask' || !input) return;
   const mv = parseTypedMove(p.fen, input.value);
-  if (!mv) { tr.msg = badMoveText(input.value); drawTrain(); const again = $('#tMove'); if (again) again.focus(); return; }
+  if (!mv) { tr.typedErr = badMoveText(input.value); drawTrain(); const again = $('#tMove'); if (again) again.focus(); return; }
   if (mv.needsPiece) return tr.board.promote(mv.from, mv.to);
   onTrainMove(mv);
 });

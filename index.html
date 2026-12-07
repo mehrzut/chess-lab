@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body data-tab="empty">
 <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -301,6 +301,7 @@
           <h2>Moves</h2>
           <div id="pMoves" class="moves pmoves"></div>
         </div>
+        <div id="pPop" class="sheet" role="dialog" aria-labelledby="pPopTitle" hidden></div>
       </aside>
     </div>
   </section>
@@ -317,6 +318,12 @@
     <div class="setup">
       <div class="field"><span class="flabel" id="pSideLbl">Your side</span>
         <div class="seg" id="pSide" role="group" aria-labelledby="pSideLbl"><button type="button" data-v="w">White</button><button type="button" data-v="b">Black</button><button type="button" data-v="r">Random</button></div></div>
+      <div class="field"><span class="flabel" id="pPosLbl">Start from</span>
+        <div class="seg" id="pPos" role="group" aria-labelledby="pPosLbl"><button type="button" data-v="std">Normal start</button><button type="button" data-v="custom">My own position</button></div></div>
+      <div id="pPosCustom" class="posPick" hidden>
+        <div class="posMini" aria-hidden="true"><div class="board" id="pPosMini"></div></div>
+        <div class="posInfo"><span id="pPosText" class="small"></span><button type="button" id="pPosEdit">Edit the position</button></div>
+      </div>
       <div class="field"><label for="pLevel" class="flabel">Opponent</label><select id="pLevel"></select></div>
       <div class="field"><label for="pCoach" class="flabel">Coach</label><select id="pCoach"></select></div>
       <div class="field"><label for="pClock" class="flabel">Clock</label><select id="pClock"></select></div>
@@ -324,6 +331,27 @@
       <p id="pAbandon" class="small warnNote" hidden>Your current game will be abandoned.</p>
     </div>
     <div class="acts tdFoot"><button value="close">Cancel</button><button id="pStart" type="button" class="primary"><svg class="ic" aria-hidden="true"><use href="#i-play"></use></svg> Start the game</button></div>
+  </form>
+</dialog>
+<dialog id="edDlg" class="tdlg edDlg" aria-labelledby="edTitle">
+  <form method="dialog">
+    <div class="tdHead"><h2 id="edTitle">Set up a position</h2><button value="close" class="ghost" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
+    <p class="tdIntro">Pick a piece, then tap squares to put it there; tap it again to take it off. Any position works, even one that could never happen in a real game, as long as each side has one king.</p>
+    <div class="edWrap">
+      <div class="boardBox" id="edBox"><div class="board edBoard"></div></div>
+      <div class="edSide">
+        <div class="edPalette" id="edPalette" role="group" aria-label="Pieces"></div>
+        <div class="field"><span class="flabel" id="edTurnLbl">To move</span>
+          <div class="seg" id="edTurn" role="group" aria-labelledby="edTurnLbl"><button type="button" data-v="w">White</button><button type="button" data-v="b">Black</button></div></div>
+        <fieldset class="edCastle" id="edCastle"><legend class="flabel">Castling allowed</legend>
+          <label class="chk"><input type="checkbox" value="K"> White O-O</label><label class="chk"><input type="checkbox" value="Q"> White O-O-O</label>
+          <label class="chk"><input type="checkbox" value="k"> Black O-O</label><label class="chk"><input type="checkbox" value="q"> Black O-O-O</label>
+        </fieldset>
+        <div class="edTools"><button type="button" data-ed="start">Starting position</button><button type="button" data-ed="clear">Clear the board</button><button type="button" data-ed="flip"><svg class="ic" aria-hidden="true"><use href="#i-flip"></use></svg> Flip</button></div>
+        <div class="field"><label class="flabel" for="edFen">FEN <span class="muted">(paste one to load it)</span></label><input id="edFen" spellcheck="false" autocomplete="off" autocapitalize="off"></div>
+      </div>
+    </div>
+    <div class="acts tdFoot edFoot"><p id="edMsg" class="edMsg small" role="status"></p><button value="close">Cancel</button><button id="edUse" type="button" class="primary">Use this position</button></div>
   </form>
 </dialog>
 <dialog id="teachDlg" class="tdlg" aria-labelledby="tdTitle">
@@ -361,14 +389,15 @@
 <footer class="foot">Chess Lab is not affiliated with chess.com. Data comes from the chess.com public API. Analysis by <a href="https://github.com/official-stockfish/Stockfish">Stockfish</a> 19 via <a href="https://github.com/nmrugg/stockfish.js">stockfish.js</a> (GPLv3). Pieces: cburnett set from lichess.org, GPLv2+.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-<script src="store.js?v=20"></script>
-<script src="board.js?v=20"></script>
-<script src="engine.js?v=20"></script>
-<script src="learn.js?v=20"></script>
-<script src="app.js?v=20"></script>
-<script src="explore.js?v=20"></script>
-<script src="play.js?v=20"></script>
-<script src="teacher.js?v=20"></script>
-<script src="train.js?v=20"></script>
+<script src="store.js?v=21"></script>
+<script src="board.js?v=21"></script>
+<script src="engine.js?v=21"></script>
+<script src="learn.js?v=21"></script>
+<script src="app.js?v=21"></script>
+<script src="explore.js?v=21"></script>
+<script src="editor.js?v=21"></script>
+<script src="play.js?v=21"></script>
+<script src="teacher.js?v=21"></script>
+<script src="train.js?v=21"></script>
 </body>
 </html>

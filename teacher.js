@@ -624,8 +624,8 @@ function teachSync() {
     p.dataset.key = key; renderPanel(p, where, sc.cv, sc.ctx);
   });
   // the button in the coach box and on the Play card says whether a conversation is open
-  [['review', '#coach'], ['play', '#pCard'], ['train', '#tCard']].forEach(([where, box]) => {
-    const b = document.querySelector(box + ' [data-act="teach"]'); const h = teachBtnHtml(where); if (b && b.outerHTML !== h) b.outerHTML = h;
+  [['review', '#coach'], ['play', '#pCard'], ['play', '#pPop'], ['train', '#tCard']].forEach(([where, box]) => {
+    const b = document.querySelector(box + ' [data-act="teach"].teachBtn'); const h = teachBtnHtml(where); if (b && b.outerHTML !== h) b.outerHTML = h;
   });
 }
 function renderPanel(p, where, cv, ctx) {

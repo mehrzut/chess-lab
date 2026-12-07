@@ -185,12 +185,18 @@ function tab(name) {
   if (state.games.length) showLoad(false);
   fitShell();
   ['stats', 'review', 'train', 'play'].forEach((t) => { $('#' + t).hidden = t !== name || empty; });
-  if (empty) return;
+  if (empty) return toTop();
   if (name === 'review' && !state.sel && state.games.length) {
     const g = listGames()[0] || state.games[state.games.length - 1];
     if (g) openGame(g);
   }
   if (name === 'stats') renderStats(); else if (name === 'review') drawEval(); else if (name === 'train') openTrain(); else openPlay();
+  toTop();
+}
+/* a new screen starts at the top, like switching screens in an app */
+function toTop() {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  document.querySelectorAll('.trainLayout > .side').forEach((el) => { el.scrollTop = 0; });
 }
 $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
 /* --shell-h is the height the header and the tab bar take, so a board screen can size the
@@ -401,6 +407,11 @@ $('#gameList').addEventListener('click', (e) => {
   if (b.dataset.clear) { state.filter.opening = null; return renderList(); }
   document.querySelectorAll('.g').forEach((x) => x.classList.toggle('on', x === b));
   openGame(listGames()[+b.dataset.i]);
+  // on phones the list sits above the board, so bring the board up
+  if (matchMedia('(max-width: 900px)').matches) {
+    const top = $('#review .boardCol').getBoundingClientRect().top + scrollY - $('.top').offsetHeight - 8;
+    window.scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }
 });
 
 /* ---------- game viewer ---------- */

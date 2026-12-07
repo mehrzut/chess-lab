@@ -13,7 +13,7 @@ const pl = {
   phase: 'idle', log: [], pre: null, preFen: null, preVal: null, tok: 0, flag: null, hint: 0, retry: false,
   counts: { flagged: 0, corrected: 0, kept: 0, helped: 0, hints: 0 }, msg: '', result: null, armed: false,
   tcPick: '0+0', tc: null, clock: { w: 0, b: 0 }, run: null, since: 0, ticker: null,
-  say: '', sayTone: 'neutral',
+  say: '', sayTone: 'neutral', evalCp: null,
 };
 const levelName = (elo) => (elo ? `Stockfish ${elo}` : 'Stockfish (full strength)');
 const sideName = (c) => (c === 'w' ? 'White' : 'Black');
@@ -39,17 +39,23 @@ const sideName = (c) => (c === 'w' ? 'White' : 'Black');
   $('#pThreats').addEventListener('change', () => {
     state.threats = $('#pThreats').checked; prefs.set('threats', state.threats); $('#threatsChk').checked = state.threats; drawPlay();
   });
-  $('#pStart').addEventListener('click', () => {
-    // a game in progress needs a second click, so one stray tap does not throw it away
-    if (pl.ch && pl.phase !== 'over' && pl.log.length && !pl.armed) {
-      pl.armed = true; $('#pStart').innerHTML = icon('x') + ' Click again to abandon this game';
-      setTimeout(() => { pl.armed = false; $('#pStart').innerHTML = icon('play') + ' Start a new game'; }, 3000);
-      return;
-    }
-    pl.armed = false; $('#pStart').innerHTML = icon('play') + ' Start a new game';
-    startPlay({});
-  });
+  // the evaluation bar beside the board is on unless you turn it off
+  $('#pEvalChk').checked = prefs.get('playEval') !== false;
+  $('#pEvalChk').addEventListener('change', () => { prefs.set('playEval', $('#pEvalChk').checked); paintPlayEval(); });
+  $('#pStart').addEventListener('click', () => { $('#pSetupDlg').close(); startPlay({}); });
 })();
+/* New game: the setup opens as a popup, so it is one tap away from anywhere on the page */
+function openSetup() {
+  const d = $('#pSetupDlg');
+  $('#pAbandon').hidden = !(pl.ch && pl.phase !== 'over' && pl.log.length);
+  if (!d.open) d.showModal();
+  $('#pStart').focus();
+}
+/* White's view in centipawns; the bar follows the board's orientation */
+function paintPlayEval() {
+  const bar = $('#pEvalBar'); const on = $('#pEvalChk').checked && !!pl.ch;
+  bar.hidden = !on; if (on) paintEval(bar, pl.evalCp, pl.color === 'b');
+}
 
 function openPlay() {
   if (!pl.board) pl.board = makeBoard($('#pBox'));
@@ -74,7 +80,7 @@ function startPlay(opts) {
   pl.elo = +$('#pLevel').value; pl.coach = +$('#pCoach').value;
   const [base, inc] = $('#pClock').value.split('+').map(Number);
   stopClock(); pl.tc = base ? { base, inc } : null; pl.clock = { w: base * 1000, b: base * 1000 };
-  pl.ch = new Chess(pl.startFen); pl.log = []; pl.flag = null; pl.hint = 0; pl.retry = false; pl.result = null;
+  pl.ch = new Chess(pl.startFen); pl.log = []; pl.flag = null; pl.hint = 0; pl.retry = false; pl.result = null; pl.evalCp = null;
   pl.pre = null; pl.preFen = null; pl.preVal = null;
   pl.counts = { flagged: 0, corrected: 0, kept: 0, helped: 0, hints: 0 };
   pl.msg = opts.fen ? 'Playing on from the position in game review.' : '';
@@ -92,7 +98,7 @@ const coachEval = (fen) => getEngine('live').then((eng) => evalPosition(eng, fen
 function analyzePre() {
   const fen = pl.ch.fen(); if (pl.preFen === fen && pl.pre) return;
   pl.preFen = fen; pl.preVal = null;
-  pl.pre = coachEval(fen).then((v) => { if (pl.preFen === fen) { pl.preVal = v; if (pl.hint && pl.phase === 'you') drawPlay(); } return v; });
+  pl.pre = coachEval(fen).then((v) => { if (pl.preFen === fen) { pl.preVal = v; pl.evalCp = v.cp; paintPlayEval(); if (pl.hint && pl.phase === 'you') drawPlay(); } return v; });
   pl.pre.catch(() => {});
 }
 function yourTurn() { pl.phase = 'you'; pl.hint = 0; analyzePre(); startClock(pl.color); drawPlay(); }
@@ -106,6 +112,7 @@ async function onPlayMove(mv) {
   let pre = null, post = null;
   try { pre = await pl.pre; post = await coachEval(pl.ch.fen()); } catch (_) { /* no coach available: play on */ }
   if (tok !== pl.tok) return;
+  if (post) pl.evalCp = post.cp;
   if (!pre || !post) { pl.msg = 'The coach could not check this move, so the game goes on without it.'; return commitMine({ uci, san: r.san, from: r.from, to: r.to, t: null, drop: 0 }); }
   const drop = uci === pre.best ? 0 : Math.max(0, winPct(pre.cp * sg) - winPct(post.cp * sg));
   const c = clsOf(drop); const label = c[1] === 'best' && uci !== pre.best ? 'Excellent' : c[3];
@@ -119,7 +126,7 @@ async function onPlayMove(mv) {
     pl.flag = { entry, ex, before, pre, post, better: false }; pl.counts.flagged++; pl.phase = 'flagged';
     pl.say = hintText(pl.flag); pl.sayTone = 'bad';
     teachNote('flag', { type: ex ? ex.type : 'other', cls: c[1] });
-    drawPlay(); announce(`${label}: ${r.san}. ${hintText(pl.flag)}`);
+    drawPlay(); announce(`${label}: ${r.san}. ${hintText(pl.flag)}`, { quiet: true });
     return;
   }
   pl.say = coachPraise(entry, ex);
@@ -225,7 +232,7 @@ function finish(kind, side) {
   const mine = pl.log.filter((e) => e.mine && e.t);
   if (mine.length) teachNote('game', { res, flagged: pl.counts.flagged, corrected: pl.counts.corrected, kept: pl.counts.kept, acc: Math.round(mine.reduce((a, e) => a + moveAcc(e.drop), 0) / mine.length) });
   kv.del('play:current'); drawPlay(); updateHeaderStats();
-  announce(res === 'W' ? `You won by ${how.toLowerCase()}.` : res === 'L' ? `You lost by ${how.toLowerCase()}.` : `Draw by ${how.toLowerCase()}.`);
+  announce(res === 'W' ? `You won by ${how.toLowerCase()}.` : res === 'L' ? `You lost by ${how.toLowerCase()}.` : `Draw by ${how.toLowerCase()}.`, { quiet: true });
 }
 /* opens the finished (or current) game in Game review, where it can be analyzed like any other */
 function reviewPlayed() {
@@ -262,9 +269,9 @@ function playMarks(fen) {
   const marks = {}; loosePieces(fen).forEach((x) => { marks[x.sq] = x.color === pl.color ? 'risk' : 'loose'; }); return marks;
 }
 function drawPlay() {
-  $('#pStart').innerHTML = pl.armed ? icon('x') + ' Click again to abandon this game' : icon('play') + ' Start a new game';
   if (!pl.board) return;
   const ch = pl.ch; const card = $('#pCard');
+  paintPlayEval();
   if (!ch) {
     pl.board.set({ fen: START_FEN, flip: pl.side === 'b' });
     $('#pTop').innerHTML = $('#pBot').innerHTML = ''; $('#pMoves').innerHTML = '';
@@ -272,6 +279,7 @@ function drawPlay() {
       tone: 'good', title: "Hi, I'm Coach Knight",
       text: "I'll watch every move and tell you what I see. Pick a side, a level and how strict I should be, then let's play.",
       badge: '<span class="badge k-best">Ready</span>',
+      acts: `<button data-act="newGame" class="primary">${icon('play')} Start a game</button>`,
     })}<div class="howItWorks">
       <p><b>You play, I check.</b> A full-strength engine looks at every move you make.</p>
       <p><b>Mistake? I stop you.</b> Take it back and try again, see the better move, or keep it and carry on.</p>
@@ -290,7 +298,7 @@ function drawPlay() {
   } else if (pl.phase === 'flagged') {
     const f = pl.flag;
     if (f.better) Object.assign(view, { fen: f.before, last: view.last, arrows: [uciArrow(f.entry.uci, ARROW.ref, 0.55, 0.12), uciArrow(f.pre.best, ARROW.best)] });
-    else { view.last = { from: f.entry.from, to: f.entry.to }; view.arrows = [uciArrow(f.post.best, ARROW.ref)]; }
+    else { view.last = { from: f.entry.from, to: f.entry.to }; view.arrows = [uciArrow(f.post.best, ARROW.ref)]; view.badge = { sq: f.entry.to, t: f.entry.t, sym: f.entry.sym }; }
   }
   if (!view.marks) view.marks = playMarks(view.fen);
   pl.board.set(view);
@@ -332,7 +340,7 @@ function sessionHtml(acc) {
 function cardHtml() {
   const c = pl.counts; const mine = pl.log.filter((e) => e.mine && e.t);
   const acc = mine.length ? Math.round(mine.reduce((a, e) => a + moveAcc(e.drop), 0) / mine.length) : null;
-  const head = `<div class="exHead"><span class="modeTag">Play</span><b>You are ${sideName(pl.color)} against ${esc(levelName(pl.elo))}</b></div>`;
+  const head = `<div class="exHead"><span class="modeTag">Play</span><b>You are ${sideName(pl.color)} against ${esc(levelName(pl.elo))}</b><button type="button" data-act="newGame" class="ghost newGameBtn">${icon('play')} New game</button></div>`;
   if (pl.phase === 'error') {
     return `${head}${coachBubble({ tone: 'bad', title: 'Something went wrong', text: esc(pl.msg), acts: '<button data-act="retryEngine" class="primary">Try again</button>' })}`;
   }
@@ -348,7 +356,7 @@ function cardHtml() {
     const tiles = [[acc != null ? acc + '%' : '-', 'your accuracy'], [c.flagged, 'times the coach stopped you'], [c.corrected, 'fixed on your own'], [c.kept, 'mistakes you kept']];
     return `${head}${coachBubble({
       tone, title, text, badge: `<span class="badge fin-${r.res}">${verdict}</span>`,
-      acts: '<button data-act="review" class="primary">Review this game</button><button data-act="again">Play again</button>',
+      acts: '<button data-act="again" class="primary">Play again</button><button data-act="review">Review this game</button><button data-act="newGame">Change settings</button>',
     })}${sessionHtml(acc)}<div class="tiles small">${tiles.map(([b, t]) => `<div class="tile"><b>${b}</b><span>${t}</span></div>`).join('')}</div>
       ${c.helped || c.hints ? `<p class="muted" style="margin:0">You asked for ${c.hints} hint${c.hints === 1 ? '' : 's'} and played the coach's move ${c.helped} time${c.helped === 1 ? '' : 's'}.</p>` : ''}`;
   }
@@ -395,7 +403,7 @@ $('#pCard').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act;
   if (act === 'retry' && pl.phase === 'flagged') takeBackFlagged();
-  else if (act === 'better' && pl.phase === 'flagged') { pl.flag.better = true; drawPlay(); announce(`Better was ${pl.flag.ex && pl.flag.ex.bestSan ? pl.flag.ex.bestSan : pl.flag.pre.best}.`); }
+  else if (act === 'better' && pl.phase === 'flagged') { pl.flag.better = true; drawPlay(); announce(`Better was ${pl.flag.ex && pl.flag.ex.bestSan ? pl.flag.ex.bestSan : pl.flag.pre.best}.`, { quiet: true }); }
   else if (act === 'playBetter' && pl.phase === 'flagged') playBetter();
   else if (act === 'keep' && pl.phase === 'flagged') keepMove();
   else if (act === 'hint' && pl.phase === 'you') {
@@ -407,13 +415,15 @@ $('#pCard').addEventListener('click', (e) => {
   else if (act === 'resign' && pl.phase === 'you') finish('resign');
   else if (act === 'review') reviewPlayed();
   else if (act === 'again') startPlay({});
+  else if (act === 'newGame') openSetup();
   else if (act === 'retryEngine') next();
 });
 $('#pCard').addEventListener('submit', (e) => {
   e.preventDefault(); if (pl.phase !== 'you') return;
   const input = $('#pMove'); const mv = parseTypedMove(pl.ch.fen(), input && input.value);
   if (!mv) { pl.typedErr = badMoveText(input ? input.value : ''); drawPlay(); const a = $('#pMove'); if (a) a.focus(); return; }
-  pl.typedErr = null; onPlayMove(mv);
+  pl.typedErr = null; if (mv.needsPiece) return pl.board.promote(mv.from, mv.to);
+  onPlayMove(mv);
 });
 
 /* ---------- optional clock ---------- */

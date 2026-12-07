@@ -179,6 +179,11 @@ function tab(name) {
   // stats needs imported games, and review needs them or an open game (a practice game counts)
   const empty = !state.games.length && (name === 'stats' || (name === 'review' && !state.sel));
   $('#empty').hidden = !empty;
+  // the page styles itself per screen: board screens fit the window like an app
+  document.body.dataset.tab = empty ? 'empty' : name;
+  document.body.classList.toggle('hasGames', state.games.length > 0);
+  if (state.games.length) showLoad(false);
+  fitShell();
   ['stats', 'review', 'train', 'play'].forEach((t) => { $('#' + t).hidden = t !== name || empty; });
   if (empty) return;
   if (name === 'review' && !state.sel && state.games.length) {
@@ -187,10 +192,29 @@ function tab(name) {
   }
   if (name === 'stats') renderStats(); else if (name === 'review') drawEval(); else if (name === 'train') openTrain(); else openPlay();
 }
-$('#tabs').addEventListener('click', (e) => { if (e.target.dataset.tab) tab(e.target.dataset.tab); });
+$('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) tab(b.dataset.tab); });
+/* --shell-h is the height the header and the tab bar take, so a board screen can size the
+   board to the rest of the window (on phones the tab bar sits at the bottom instead) */
+function fitShell() {
+  const tabs = $('#tabs'); const bottomNav = getComputedStyle(tabs).position === 'fixed';
+  const h = $('.top').offsetHeight + tabs.offsetHeight;
+  document.documentElement.style.setProperty('--shell-h', h + 'px');
+  document.documentElement.style.setProperty('--nav-h', (bottomNav ? tabs.offsetHeight : 0) + 'px');
+}
+if (window.ResizeObserver) new ResizeObserver(fitShell).observe($('.top'));
+addEventListener('resize', fitShell);
+/* on phones the import form folds away once games are loaded; this button brings it back */
+function showLoad(on) {
+  document.body.classList.toggle('showLoad', on);
+  $('#loadToggle').setAttribute('aria-expanded', String(on));
+}
+$('#loadToggle').addEventListener('click', () => {
+  const on = !document.body.classList.contains('showLoad'); showLoad(on);
+  if (on) $('#user').focus();
+});
 $('#empty').addEventListener('click', (e) => {
   if (e.target.closest('[data-goto="play"]')) return tab('play');
-  if (e.target.closest('[data-act="focusImport"]')) { const u = $('#user'); if (u) { u.focus(); u.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }
+  if (e.target.closest('[data-act="focusImport"]')) { showLoad(true); const u = $('#user'); if (u) { u.focus(); u.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }
 });
 function seg(id, key) {
   $(id).addEventListener('click', (e) => {
@@ -804,14 +828,16 @@ $('#insights').addEventListener('click', (e) => {
 function evText(cp) { return Math.abs(cp) >= 9000 ? (cp > 0 ? 'M' : '-M') + (10000 - Math.abs(cp)) : (cp > 0 ? '+' : '') + (cp / 100).toFixed(1); }
 /* short form for the narrow bar: +0.4, -3.2, +12, M3 */
 function evShort(cp) { if (Math.abs(cp) >= 9000) return (cp > 0 ? 'M' : '-M') + (10000 - Math.abs(cp)); const v = cp / 100; return (v > 0 ? '+' : '') + (Math.abs(v) >= 10 ? Math.round(v) : v.toFixed(1)); }
-function setEvalBar(cp) {
-  const fill = $('#evalFill'); const num = $('#evalNum'); const bar = $('#evalBar');
+function setEvalBar(cp) { paintEval($('#evalBar'), cp, state.flip); }
+/* an evaluation bar (game review's, or Play's): cp is White's view, flip as the board */
+function paintEval(bar, cp, flip) {
+  const fill = bar.querySelector('#evalFill, .evalFill'); const num = bar.querySelector('#evalNum, .evalNum');
   // the light part is White's share of the winning chances, drawn from White's side of the board
   const h = cp == null ? 50 : winPct(cp);
-  fill.style.height = h + '%'; fill.style.bottom = state.flip ? 'auto' : '0'; fill.style.top = state.flip ? '0' : 'auto';
+  fill.style.height = h + '%'; fill.style.bottom = flip ? 'auto' : '0'; fill.style.top = flip ? '0' : 'auto';
   if (cp == null) { num.textContent = ''; bar.setAttribute('aria-label', 'Evaluation not available'); return; }
   // the number sits at the end of whoever is ahead, in the color that contrasts with that end
-  const atBottom = (cp >= 0) !== state.flip;
+  const atBottom = (cp >= 0) !== flip;
   num.textContent = evShort(cp); num.style.top = atBottom ? 'auto' : '0'; num.style.bottom = atBottom ? '0' : 'auto';
   num.style.color = cp >= 0 ? 'var(--evalb)' : 'var(--evalw)';
   bar.setAttribute('aria-label', `Evaluation ${evText(cp)}: ${Math.abs(cp) < 30 ? 'about equal' : (cp > 0 ? 'White' : 'Black') + ' is better'}`);

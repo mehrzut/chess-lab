@@ -764,3 +764,122 @@ button.mvc:hover { border-color: var(--purple); }
   .confetti-bit { display: none; }
   .g:hover, .moment:hover { transform: none; }
 }
+
+/* ==========================================================================
+   App shell: Chess Lab behaves like an installed app. Board screens fit the
+   window (the board sizes itself to the height left over, the side column
+   scrolls on its own), the main buttons never sit below the fold, phones get
+   a compact header, and pinch or double-tap zoom is off.
+   --shell-h (header plus tab bar) and --nav-h (bottom tab bar on phones) are
+   measured by fitShell() in app.js.
+   ========================================================================== */
+html { touch-action: manipulation; }
+@media (pointer: coarse) { input, select, textarea { font-size: 16px; } } /* below 16px iOS zooms in on focus */
+
+/* evaluation bars drawn by paintEval() (Play's bar uses classes, Game review's uses ids) */
+.evalFill { position: absolute; left: 0; right: 0; background: var(--evalw); height: 50%; transition: height .25s ease; }
+.evalNum { position: absolute; left: 0; right: 0; font: 800 .72rem/1 var(--head); letter-spacing: -.02em; text-align: center; padding: 4px 0; z-index: 1; }
+.evalBar[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .evalFill { transition: none; } }
+
+/* Play: switches under the board, New game in the card header */
+.viewOpts { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; padding: .25rem .2rem 0; }
+.viewOpts label.chk { display: inline-flex; align-items: center; gap: .4rem; font-size: .88rem; font-weight: 700; color: var(--muted); cursor: pointer; min-height: 36px; }
+.viewOpts input { width: 18px; height: 18px; accent-color: var(--accent); }
+.exHead { align-items: center; }
+.exHead .newGameBtn { margin-left: auto; display: inline-flex; align-items: center; gap: .35rem; padding: .4rem .75rem; font-weight: 800; text-transform: none; }
+.setupDlg { width: min(460px, calc(100vw - 24px)); }
+.setupDlg .tdHead button { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; }
+.warnNote { margin: 0; padding: .5rem .7rem; border-radius: 12px; background: var(--orange-soft); color: var(--fg); font-weight: 700; }
+.warnNote[hidden] { display: none; }
+
+/* the popup after a puzzle */
+.sheet { position: fixed; left: 50%; bottom: calc(16px + var(--nav-h, 0px) + env(safe-area-inset-bottom)); z-index: 150;
+  width: min(520px, calc(100vw - 24px)); transform: translateX(-50%);
+  background: var(--panel); border: 2px solid var(--line); border-radius: var(--r-xl); padding: .9rem 1rem 1rem;
+  box-shadow: 0 4px 0 var(--line-strong), 0 24px 60px rgba(16, 32, 22, .28); animation: sheetIn .24s cubic-bezier(.2, .8, .3, 1); }
+.sheet[hidden] { display: none; }
+@keyframes sheetIn { from { opacity: 0; transform: translate(-50%, 18px); } }
+.sheetHead { display: flex; align-items: flex-start; gap: .75rem; }
+.sheetIcon { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: #fff; }
+.sheetIcon .ic { width: 24px; height: 24px; stroke-width: 3; }
+.sheetIcon.good { background: linear-gradient(180deg, #6be00f, #46a302); box-shadow: 0 3px 0 var(--accent-shadow); }
+.sheetIcon.warn { background: linear-gradient(180deg, #ffb02e, #e08600); box-shadow: 0 3px 0 #b86b00; }
+.sheetText { flex: 1; min-width: 0; }
+.sheetTitle { margin: .1rem 0 .15rem; font: 800 1.15rem/1.2 var(--head); color: var(--fg-strong); }
+.sheetSub { margin: 0; color: var(--muted); font-weight: 600; line-height: 1.45; }
+.sheetHead .iconBtn { width: 40px; height: 40px; margin: -.2rem -.3rem 0 0; }
+.sheetActs { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .85rem; }
+.sheetActs button { display: inline-flex; align-items: center; justify-content: center; gap: .35rem; }
+.sheetActs .primary { flex: 1 1 12rem; }
+@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+
+/* toasts look like the app's cards, not an inverted pill */
+.toast { background: var(--panel); color: var(--fg-strong); border: 2px solid var(--line); border-radius: 18px; padding: .65rem 1rem;
+  box-shadow: 0 3px 0 var(--line-strong), 0 16px 40px rgba(16, 32, 22, .22); font-weight: 700; line-height: 1.4;
+  bottom: calc(20px + var(--nav-h, 0px) + env(safe-area-inset-bottom)); }
+
+.loadToggle { display: none; }
+
+/* ---------- desktop: board screens fit the window ---------- */
+@media (min-width: 901px) {
+  body { --page-h: calc(100dvh - var(--shell-h, 140px)); }
+  body:is([data-tab="play"], [data-tab="train"], [data-tab="review"]) .foot { display: none; }
+  body:is([data-tab="play"], [data-tab="train"]) main { padding-bottom: .8rem; }
+  .trainLayout { justify-content: center; align-items: start; }
+  .trainLayout > .side { max-height: calc(var(--page-h) - 2rem); overflow-y: auto; overscroll-behavior: contain; padding: 0 .35rem 0 .1rem; margin-right: -.35rem; }
+  /* the board takes the height left after the player bars, switches and padding */
+  #play .trainLayout { --bw: min(680px, calc(var(--page-h) - 180px)); grid-template-columns: minmax(0, var(--bw)) minmax(320px, 440px); }
+  #play .trainLayout:has(#pEvalBar:not([hidden])) { --bw: min(724px, calc(var(--page-h) - 180px + 44px)); }
+  #train .trainLayout { --bw: min(660px, calc(var(--page-h) - 96px)); grid-template-columns: minmax(0, var(--bw)) minmax(320px, 440px); }
+  #play .boardCol, #train .boardCol { max-width: none; }
+  /* game review keeps its long page, but the board leaves room for the move buttons */
+  #review .boardCol { max-width: min(700px, calc(var(--page-h) - 230px)); margin-inline: auto; }
+  /* the puzzle popup rides at the bottom of the side column, so it never covers the board */
+  .side > .sheet { position: sticky; left: auto; bottom: 0; width: auto; transform: none; margin-top: .4rem; animation-name: sheetUp; }
+}
+@keyframes sheetUp { from { opacity: 0; transform: translateY(18px); } }
+#pCard .exHead { flex-wrap: nowrap; align-items: flex-start; }
+#pCard .exHead b { flex: 1; min-width: 0; }
+#pCard .exHead .newGameBtn { flex: none; white-space: nowrap; margin-top: -.3rem; }
+
+/* ---------- phones: compact header, popup above the tab bar ---------- */
+@media (max-width: 780px) {
+  .top { padding-top: calc(.5rem + env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); gap: .5rem; flex-wrap: wrap; }
+  .brand { order: 0; }
+  .topStats { order: 1; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
+  .loadToggle, .top .teachBtn, #themeBtn { order: 2; }
+  .load { order: 10; }
+  .status { order: 11; }
+  .loadToggle { display: grid; }
+  body.hasGames:not(.showLoad) .load, body.hasGames:not(.showLoad) .status { display: none; }
+  body.showLoad .loadToggle { background: var(--accent-soft); color: var(--accent-text); }
+  .top .teachBtn { font-size: 0; gap: 0; width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 14px; }
+  .top .teachBtn .ic { width: 1.25rem; height: 1.25rem; }
+  .chip { padding: .28rem .5rem; }
+  #play .evalBar { width: 24px; border-radius: 9px; }
+  #play .evalNum { font-size: .58rem; letter-spacing: -.04em; }
+  #play .boardWrap { gap: .4rem; }
+  /* a compact popup on phones: the title row and one big Next button */
+  .sheet { padding: .7rem .8rem .8rem; border-radius: var(--r-lg); }
+  .sheetIcon { width: 38px; height: 38px; border-radius: 12px; }
+  .sheetTitle { font-size: 1.05rem; }
+  .sheetSub { font-size: .9rem; }
+  .sheetActs { margin-top: .6rem; }
+  .sheetActs button:not(.primary) { display: none; }
+  body[data-tab="train"] main:has(.sheet:not([hidden])) { padding-bottom: calc(170px + env(safe-area-inset-bottom)); }
+  /* Play: the buttons come right under the coach, before the typed-move box and the stats */
+  #pCard { display: flex; flex-direction: column; }
+  #pCard > .acts { order: 3; }
+  #pCard > .typeMove { order: 4; margin-top: .5rem; }
+  #pCard > .sessionStats { order: 5; margin-top: .6rem; }
+  /* the player bars already name both sides, so the card keeps only New game on top */
+  #pCard .exHead { justify-content: flex-end; margin-bottom: .3rem; }
+  #pCard .exHead b, #pCard .exHead .modeTag { display: none; }
+  #pCard .coachCard { flex-direction: row; }
+  #pCard .coachAvatar { width: 36px; height: 36px; border-radius: 12px; }
+  #pCard .coachAvatar .ic { width: 20px; height: 20px; }
+}
+@media (max-width: 420px) {
+  .brandText { display: none; }
+}

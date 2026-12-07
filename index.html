@@ -2,15 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17251f" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chess Lab">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="description" content="Opening stats, Stockfish game review with explained mistakes, an AI teacher, and puzzles from your own chess.com games.">
 <title>Chess Lab</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Nunito:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
-<body>
+<body data-tab="empty">
 <svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
   <symbol id="i-knight" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M19 22H5v-2h14v2M13 2c-1.25 0-2.42.2-3.5.57C8.06 3.2 7 4.5 7 6c0 1.1.6 2.1 1.5 2.6L6 11v2l3-1v2.5L5.5 17c-.3.3-.5.7-.5 1.1V20h2v-1l2-2h5l2 2v1h2v-2.5c0-.6-.2-1.2-.6-1.6L15 13V9c0-1.1.9-2 2-2h1V4c0-1.1-.9-2-2-2h-3Z"/></symbol>
   <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
@@ -69,6 +78,7 @@
     <span class="chip" title="Games you have analyzed"><svg class="ic" aria-hidden="true"><use href="#i-chart"></use></svg><b id="stAnalyzed">0</b><span>analyzed</span></span>
   </div>
   <div id="status" class="status" role="status"></div>
+  <button id="loadToggle" class="ghost iconBtn loadToggle" aria-controls="loadForm" aria-expanded="false" aria-label="Import games" title="Import games"><svg class="ic" aria-hidden="true"><use href="#i-download"></use></svg></button>
   <button id="teachBtn" class="ghost teachBtn" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-cap"></use></svg> Teacher</button>
   <button id="themeBtn" class="ghost iconBtn" aria-label="Switch light and dark theme" title="Switch light and dark theme"><svg class="ic" aria-hidden="true"><use href="#i-moon"></use></svg></button>
 </header>
@@ -249,6 +259,8 @@
         </div>
       </div>
       <aside class="side">
+        <div class="panel" id="tCard"></div>
+        <section class="panel teach" id="trTeach" tabindex="-1" aria-label="Teacher" hidden></section>
         <div class="panel">
           <h2>Train your mistakes <span class="muted">Positions where you went wrong in your own games</span></h2>
           <div id="tStats"></div>
@@ -260,7 +272,7 @@
             <select id="tType"></select>
           </div>
         </div>
-        <div class="panel" id="tCard"></div>
+        <div id="tPop" class="sheet" role="dialog" aria-labelledby="tPopTitle" hidden></div>
       </aside>
     </div>
   </section>
@@ -269,28 +281,22 @@
     <div class="trainLayout">
       <div class="boardCol">
         <div class="playerBar" id="pTop"></div>
-        <div class="boardBox" id="pBox">
-          <div class="board"></div>
-          <svg class="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>
+        <div class="boardWrap">
+          <div id="pEvalBar" class="evalBar" role="img" aria-label="Evaluation"><div class="evalFill"></div><span class="evalNum"></span></div>
+          <div class="boardBox" id="pBox">
+            <div class="board"></div>
+            <svg class="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>
+          </div>
         </div>
         <div class="playerBar" id="pBot"></div>
+        <div class="viewOpts">
+          <label class="chk" for="pEvalChk"><input id="pEvalChk" type="checkbox" checked> Evaluation bar</label>
+          <label class="chk" for="pThreats"><input id="pThreats" type="checkbox"> Show threats</label>
+        </div>
       </div>
       <aside class="side">
         <div class="panel" id="pCard"></div>
         <section class="panel teach" id="pTeach" tabindex="-1" aria-label="Teacher" hidden></section>
-        <div class="panel">
-          <h2>Play and learn <span class="muted">Stockfish stops you when you make a mistake</span></h2>
-          <div class="setup">
-            <div class="field"><span class="flabel" id="pSideLbl">Your side</span>
-              <div class="seg" id="pSide" role="group" aria-labelledby="pSideLbl"><button data-v="w">White</button><button data-v="b">Black</button><button data-v="r">Random</button></div></div>
-            <div class="field"><label for="pLevel" class="flabel">Opponent</label><select id="pLevel"></select></div>
-            <div class="field"><label for="pCoach" class="flabel">Coach</label><select id="pCoach"></select></div>
-            <div class="field"><label for="pClock" class="flabel">Clock</label><select id="pClock"></select></div>
-            <label class="chk" for="pThreats"><input id="pThreats" type="checkbox"> Show threats on the board</label>
-            <button id="pStart" class="primary"><svg class="ic" aria-hidden="true"><use href="#i-play"></use></svg> Start a new game</button>
-            <p class="muted small" style="margin:0">With a clock, yours stops while the coach checks a move, and both stop when you leave this tab.</p>
-          </div>
-        </div>
         <div class="panel">
           <h2>Moves</h2>
           <div id="pMoves" class="moves pmoves"></div>
@@ -304,6 +310,22 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="confetti" class="confetti" aria-hidden="true"></div>
 
+<dialog id="pSetupDlg" class="tdlg setupDlg" aria-labelledby="pSetupTitle">
+  <form method="dialog">
+    <div class="tdHead"><h2 id="pSetupTitle">New game</h2><button value="close" class="ghost" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button></div>
+    <p class="tdIntro">Stockfish stops you when you make a mistake, so you can learn from it on the spot.</p>
+    <div class="setup">
+      <div class="field"><span class="flabel" id="pSideLbl">Your side</span>
+        <div class="seg" id="pSide" role="group" aria-labelledby="pSideLbl"><button type="button" data-v="w">White</button><button type="button" data-v="b">Black</button><button type="button" data-v="r">Random</button></div></div>
+      <div class="field"><label for="pLevel" class="flabel">Opponent</label><select id="pLevel"></select></div>
+      <div class="field"><label for="pCoach" class="flabel">Coach</label><select id="pCoach"></select></div>
+      <div class="field"><label for="pClock" class="flabel">Clock</label><select id="pClock"></select></div>
+      <p class="muted small" style="margin:0">With a clock, yours stops while the coach checks a move, and both stop when you leave this tab.</p>
+      <p id="pAbandon" class="small warnNote" hidden>Your current game will be abandoned.</p>
+    </div>
+    <div class="acts tdFoot"><button value="close">Cancel</button><button id="pStart" type="button" class="primary"><svg class="ic" aria-hidden="true"><use href="#i-play"></use></svg> Start the game</button></div>
+  </form>
+</dialog>
 <dialog id="teachDlg" class="tdlg" aria-labelledby="tdTitle">
   <form method="dialog">
     <div class="tdHead"><h2 id="tdTitle">Your teacher</h2><button value="close" class="ghost">Close</button></div>
@@ -339,14 +361,14 @@
 <footer class="foot">Chess Lab is not affiliated with chess.com. Data comes from the chess.com public API. Analysis by <a href="https://github.com/official-stockfish/Stockfish">Stockfish</a> 19 via <a href="https://github.com/nmrugg/stockfish.js">stockfish.js</a> (GPLv3). Pieces: cburnett set from lichess.org, GPLv2+.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
-<script src="store.js?v=19"></script>
-<script src="board.js?v=19"></script>
-<script src="engine.js?v=19"></script>
-<script src="learn.js?v=19"></script>
-<script src="app.js?v=19"></script>
-<script src="explore.js?v=19"></script>
-<script src="play.js?v=19"></script>
-<script src="teacher.js?v=19"></script>
-<script src="train.js?v=19"></script>
+<script src="store.js?v=20"></script>
+<script src="board.js?v=20"></script>
+<script src="engine.js?v=20"></script>
+<script src="learn.js?v=20"></script>
+<script src="app.js?v=20"></script>
+<script src="explore.js?v=20"></script>
+<script src="play.js?v=20"></script>
+<script src="teacher.js?v=20"></script>
+<script src="train.js?v=20"></script>
 </body>
 </html>

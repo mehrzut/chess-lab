@@ -127,11 +127,13 @@ $('#modePanel').addEventListener('submit', (e) => {
   if (state.mode === 'explore' && state.ex) {
     const mv = parseTypedMove(exFen(), input.value);
     if (!mv) { state.ex.typedErr = badMoveText(input.value); drawExplorePanel(); return; }
-    state.ex.typedErr = null; exMove(mv);
+    state.ex.typedErr = null; if (mv.needsPiece) return board.promote(mv.from, mv.to);
+    exMove(mv);
     const next = document.getElementById('xMove'); if (next) next.focus();
   } else if (state.mode === 'guess' && gs.waiting) {
     const mv = parseTypedMove(state.sel.fens[state.ply], input.value);
     if (!mv) { gs.msg = badMoveText(input.value); drawGuessPanel(); return; }
+    if (mv.needsPiece) return board.promote(mv.from, mv.to);
     onGuessMove(mv);
   }
 });

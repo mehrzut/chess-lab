@@ -163,6 +163,7 @@ function makeBoard(box) {
     if (!b.drag) render();
   };
   b.hint = (marks) => { b.o.marks = marks; render(); };
+  b.promote = (from, to) => { const c = fenCells(b.o.fen).find((x) => x.sq === from); if (c && c.p) pickPromotion(from, to, c.p === 'P' ? 'w' : 'b'); };
   return b;
 }
 
@@ -174,7 +175,11 @@ function moveFormHtml(id, disabled) {
 function parseTypedMove(fen, text) {
   const t = (text || '').trim(); if (!t) return null;
   let r = null; try { r = new Chess(fen).move(t, { sloppy: true }); } catch (_) { r = null; }
-  return r ? { from: r.from, to: r.to, promotion: r.promotion } : null;
+  if (!r) return null;
+  // "e8" or "exd8" names no piece, and chess.js would quietly make a queen: the caller asks
+  // with the board's picker instead (board.promote), as it does for a click
+  const needsPiece = !!r.promotion && !/[qrbn]$/i.test(t.replace(/[+#!?\s]+$/, ''));
+  return { from: r.from, to: r.to, promotion: r.promotion, needsPiece };
 }
 const badMoveText = (t) => `"${t.trim()}" is not a legal move here. Use moves like Nf3, exd5 or O-O.`;
 

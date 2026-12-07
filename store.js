@@ -9,13 +9,14 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const icon = (name, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
 
-/* one polite status message for screen readers, plus a friendly toast for everyone else */
+/* one polite status message for screen readers, plus a friendly toast for everyone else.
+   quiet: the message is already on screen (in a coach card or a popup), so no toast */
 let toastTimer = null;
-function announce(text) {
+function announce(text, opts = {}) {
   const el = document.getElementById('announce');
   if (el) { el.textContent = ''; setTimeout(() => { el.textContent = text; }, 30); }
   const t = document.getElementById('toast');
-  if (!t || /^Stockfish played|^The teacher says|^Teacher:/.test(text)) return;
+  if (!t || opts.quiet || /^Stockfish played|^The teacher says|^Teacher:/.test(text)) return;
   t.textContent = text.length > 150 ? text.slice(0, 147) + '...' : text;
   t.classList.add('show');
   clearTimeout(toastTimer);

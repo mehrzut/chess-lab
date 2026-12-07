@@ -270,10 +270,14 @@ const SPOILER_FREE = ['mateAllowed', 'allowedTactic', 'threat', 'hung'];
 function reviewCtx() {
   const s = state.sel; const rv = state.review; const ply = state.ply;
   if (!s || !rv || !ply || !rv.cls[ply - 1]) return null;
+  return ctxAt(s, rv, ply, `review:${s.g.url}:${ply}`, 'review');
+}
+/* the facts about move number `ply` of an analyzed game */
+function ctxAt(s, rv, ply, id, where) {
   const i = ply - 1; const m = s.moves[i]; const c = rv.cls[i]; const me = s.g.color[0];
   const eb = rv.evals[i], ea = rv.evals[ply];
   return {
-    id: `review:${s.g.url}:${ply}`, where: 'review', me, mine: m.color === me, mover: m.color,
+    id, where, me, mine: m.color === me, mover: m.color,
     fenBefore: s.fens[i], fenAfter: s.fens[ply], san: m.san, uci: uciOf(m), label: moveName(i, m.san),
     cls: { t: c.t, label: c.label, drop: c.drop }, cpBefore: eb.cp, cpAfter: ea.cp,
     bestUci: eb.best, bestPv: pvOf(eb), refUci: ea.best,
@@ -303,7 +307,26 @@ function playCtx() {
     context: `This is a practice game. The student plays ${sideWord(pl.color)} against ${levelName(pl.elo)}. Game phase: ${phaseAt(f.before)}.`,
   };
 }
-const teachCtx = (where) => (where === 'play' ? playCtx() : reviewCtx());
+/* Train: the puzzle on the board, which is a position from one of your analyzed games.
+   Until you solve it (or ask for the answer) the better move stays out of the facts. */
+function trainCtx() {
+  const p = typeof tr !== 'undefined' && tr.cur; if (!p) return null;
+  let base = teach.trainMemo && teach.trainMemo.id === p.id ? teach.trainMemo.ctx : null;
+  if (!base) {
+    const g = state.games.find((x) => x.url === p.url); const r = g && reviewFor(g);
+    if (!r || !r.rv.cls[p.i]) return null;
+    base = ctxAt(r.s, r.rv, p.i + 1, `train:${p.id}`, 'train');
+    base.context = `This is a puzzle made from the student's own game against ${g.oppName}${g.oppRating ? ` (rated ${g.oppRating})` : ''}: the position before their move ${base.label}, where they went wrong. Game phase: ${phaseOf(r.s.fens, p.i)}.`;
+    teach.trainMemo = { id: p.id, ctx: base };
+  }
+  const done = tr.phase === 'solved' || tr.phase === 'shown';
+  const extra = ['PUZZLE', `- The student is solving this position as a puzzle: find a better move for ${sideWord(p.color)} than ${p.played}, the move they played in the game.`];
+  if (tr.tries.length) extra.push(`- Moves the student already tried in this puzzle, none good enough: ${tr.tries.map((x) => `${x.san} (${x.why})`).join('; ')}`);
+  if (tr.phase === 'solved') extra.push(`- The student solved it with ${tr.solvedSan}${tr.hint ? ', after a hint' : ''}.`);
+  else if (tr.phase === 'shown') extra.push('- The student gave up and was shown the answer.');
+  return { ...base, hideBest: !done, hint: MTYPES[p.type] ? MTYPES[p.type].tip : null, extra };
+}
+const teachCtx = (where) => (where === 'play' ? playCtx() : where === 'train' ? trainCtx() : reviewCtx());
 
 /* Stockfish's three best moves in the position before the move */
 async function topLines(fen, where) {
@@ -376,6 +399,7 @@ function factsText(ctx, top) {
     L.push('', `STOCKFISH'S BEST MOVES FOR ${sideWord(ctx.mover).toUpperCase()} IN THE POSITION BEFORE THE MOVE (best first)`);
     top.forEach((l) => L.push(`- ${l.steps[0].mv.san}: ${evWords(l.cp)}. Line: ${lineText(ctx.fenBefore, l.steps.slice(0, 6))}`));
   }
+  if (ctx.extra) L.push('', ...ctx.extra);
   if (ctx.hideBest) L.push('', 'NOTE: The student is still looking for a better move themselves, so the better move is deliberately left out of these facts.');
   return L.join('\n');
 }
@@ -408,6 +432,7 @@ function systemPrompt(ctx) {
   return rules.join('\n');
 }
 function firstQuestion(ctx) {
+  if (ctx.where === 'train') return ctx.hideBest ? "Explain this puzzle: what went wrong in my game here, and what should I look for? Don't tell me the move." : 'Explain the answer, and what I missed in the game.';
   if (ctx.hideBest) return "Help me see what's wrong with my move, without telling me the answer.";
   if (!ctx.mine) return ['inacc', 'mist', 'blun'].includes(ctx.cls.t) ? 'What did my opponent get wrong, and how could I punish it?' : 'Explain this move by my opponent.';
   if (['inacc', 'mist', 'blun'].includes(ctx.cls.t)) return 'Explain my mistake.';
@@ -416,7 +441,8 @@ function firstQuestion(ctx) {
 function suggestions(ctx, cv) {
   const asked = new Set(cv.msgs.filter((x) => x.role === 'user').map((x) => x.text));
   let list;
-  if (ctx.hideBest) list = ['Give me another hint', 'What does my move allow?'];
+  if (ctx.where === 'train') list = ctx.hideBest ? ['Give me another hint', 'What did my move in the game allow?'] : ['Why was my game move wrong?', 'How do I spot this next time?', 'Explain it more simply'];
+  else if (ctx.hideBest) list = ['Give me another hint', 'What does my move allow?'];
   else if (!ctx.mine) list = ['How do I spot chances like this?', 'Explain it more simply'];
   else if (['inacc', 'mist', 'blun'].includes(ctx.cls.t)) list = ['Explain it more simply', 'Why is the better move better?', 'Is this a mistake I make often?', 'What should I check before moving next time?'];
   else list = ['What were the other good options?', 'Explain it more simply'];
@@ -521,7 +547,10 @@ async function teachAsk(where, q) {
   } catch (e) {
     restartExplore();
     if (am) am.streaming = false;
-    if (e.name === 'AbortError') { if (am && !am.text) cv.msgs.pop(); }
+    if (e.name === 'AbortError') {
+      if (am && !am.text) cv.msgs.pop();
+      if (cv.queued && (!am || !am.text)) cv.msgs = cv.msgs.filter((x) => x !== um); // replaced by the queued question
+    }
     else {
       if (am && !am.text) cv.msgs.pop();
       if (!am || !am.text) um.failed = true;
@@ -529,6 +558,23 @@ async function teachAsk(where, q) {
     }
   }
   cv.busy = false; cv.status = ''; cv.ctrl = null; bump(cv);
+  if (cv.queued) { const nq = cv.queued; cv.queued = null; teachAsk(where, nq); }
+}
+/* Asks without being asked (Train explains every puzzle by itself). Silent when the teacher
+   is not set up: no settings window pops up, and it never moves focus or scrolls. Without q
+   it opens the conversation with its first question. A newer question replaces an answer
+   still being written, since that one is about an older state of the puzzle. */
+function teachAuto(where, q) {
+  if (!tready()) return;
+  const ctx = teachCtx(where); if (!ctx) return;
+  const cv = convo(ctx.id);
+  if (!q) { if (cv.msgs.length) { if (!cv.open) { cv.open = true; bump(cv); } return; } q = firstQuestion(ctx); }
+  if (cv.busy) { cv.queued = q; if (cv.ctrl) cv.ctrl.abort(); return; }
+  teachAsk(where, q);
+}
+/* stops answers about puzzles you have moved on from */
+function teachStopOthers(prefix, keepId) {
+  teach.convos.forEach((cv) => { if (cv.id.startsWith(prefix) && cv.id !== keepId) { cv.queued = null; if (cv.busy && cv.ctrl) cv.ctrl.abort(); } });
 }
 function teachOpen(where) {
   const ctx = teachCtx(where); if (!ctx) return;
@@ -545,12 +591,17 @@ function focusPanel(where) {
 }
 
 /* ---------- rendering ---------- */
-const panelOf = (where) => (where === 'play' ? $('#pTeach') : $('#teach'));
+const panelOf = (where) => (where === 'play' ? $('#pTeach') : where === 'train' ? $('#trTeach') : $('#teach'));
 /* which conversation each panel shows right now (null hides it) */
 function shownConvo(where) {
   if (where === 'play') {
     if ($('#play').hidden) return null;
     const ctx = playCtx(); const cv = ctx && teach.convos.get(ctx.id);
+    return cv && cv.open ? { cv, ctx } : null;
+  }
+  if (where === 'train') {
+    if ($('#train').hidden) return null;
+    const ctx = trainCtx(); const cv = ctx && teach.convos.get(ctx.id);
     return cv && cv.open ? { cv, ctx } : null;
   }
   if (!state.sel || state.mode === 'guess') return null;
@@ -563,7 +614,7 @@ function shownConvo(where) {
   return cv && cv.open ? { cv, ctx } : null;
 }
 function teachSync() {
-  ['review', 'play'].forEach((where) => {
+  ['review', 'play', 'train'].forEach((where) => {
     const p = panelOf(where); if (!p) return;
     const sc = shownConvo(where);
     if (!sc) { p.hidden = true; p.dataset.key = ''; return; }
@@ -573,7 +624,7 @@ function teachSync() {
     p.dataset.key = key; renderPanel(p, where, sc.cv, sc.ctx);
   });
   // the button in the coach box and on the Play card says whether a conversation is open
-  [['review', '#coach'], ['play', '#pCard']].forEach(([where, box]) => {
+  [['review', '#coach'], ['play', '#pCard'], ['train', '#tCard']].forEach(([where, box]) => {
     const b = document.querySelector(box + ' [data-act="teach"]'); const h = teachBtnHtml(where); if (b && b.outerHTML !== h) b.outerHTML = h;
   });
 }
@@ -614,7 +665,7 @@ function paintStream(cv) {
   if (cv.raf) return;
   cv.raf = requestAnimationFrame(() => {
     cv.raf = 0;
-    ['review', 'play'].forEach((where) => {
+    ['review', 'play', 'train'].forEach((where) => {
       const p = panelOf(where); if (!p || p.hidden || !p.dataset.key.startsWith(cv.id + ':')) return;
       const k = cv.msgs.length - 1; const el = p.querySelector(`.tMsg.ai[data-mi="${k}"]`); if (!el) return;
       el.innerHTML = '<span class="sr">Teacher: </span>' + answerHtml(cv.msgs[k], k, knownMoves(cv.lines), where);
@@ -705,7 +756,7 @@ function panelClick(where, e) {
     teach.last = ctx; startExplore(l.root, l.steps.map((x) => x.uci), +t.dataset.k, l.rootLast, l.title);
   }
 }
-['review', 'play'].forEach((where) => {
+['review', 'play', 'train'].forEach((where) => {
   const p = panelOf(where); if (!p) return;
   p.addEventListener('click', (e) => panelClick(where, e));
   p.addEventListener('submit', (e) => {
@@ -716,6 +767,7 @@ function panelClick(where, e) {
 });
 $('#coach').addEventListener('click', (e) => { if (e.target.closest('[data-act="teach"]')) teachOpen('review'); });
 $('#pCard').addEventListener('click', (e) => { if (e.target.closest('[data-act="teach"]')) teachOpen('play'); });
+$('#tCard').addEventListener('click', (e) => { if (e.target.closest('[data-act="teach"]')) teachOpen('train'); });
 /* the button in the coach box and on the Play card */
 function teachBtnHtml(where) {
   const ctx = teachCtx(where); const cv = ctx && teach.convos.get(ctx.id);
@@ -855,7 +907,7 @@ $('#teachDlg').addEventListener('close', () => {
   ['main', 'backup'].forEach((w) => { const k = document.getElementById(`td-${w}-key`); if (k && c[w].provider) c.keys[c[w].provider] = k.value.trim(); });
   tsave(c);
   const pend = teach.pending; teach.pending = null;
-  ['review', 'play'].forEach((w) => { const p = panelOf(w); if (p) p.dataset.key = ''; }); teachSync(); // the model name in an open panel may have changed
+  ['review', 'play', 'train'].forEach((w) => { const p = panelOf(w); if (p) p.dataset.key = ''; }); teachSync(); // the model name in an open panel may have changed
   if (pend && tready()) { teachAsk(pend.where, pend.q); focusPanel(pend.where); }
 });
 $('#teachBtn').addEventListener('click', openTeachDlg);
